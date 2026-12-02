@@ -15,5 +15,5 @@ public interface StaffLeaveService {
 
     List<StaffLeaveResponse> getAllLeaves(Long branchId);
 
-    void deleteLeave(Long leaveId);
+    void deleteLeave(Long leaveId, String callerEmail, boolean isAdmin);
 }

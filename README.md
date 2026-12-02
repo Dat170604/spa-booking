@@ -129,6 +129,12 @@ Hệ thống đã được đóng gói sẵn lên **Docker Hub** (`dat170604/lot
 ### Yêu cầu
 - Đã cài đặt **Docker** & **Docker Compose**
 
+## Gợi ý
+- Khởi chạy production: `cp .env.prod.example .env.prod`, điền giá trị, rồi
+  `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d`.
+- Test tích hợp: `cd spa-booking-service && ./gradlew integrationTest` (cần Docker).
+- Rate limit hiện dùng Redis (`RateLimitFilter`), không còn dùng Bucket4j.
+
 ### Chạy ứng dụng
 ```bash
 git clone [https://github.com/dat170604/spa-booking.git](https://github.com/dat170604/spa-booking.git)
@@ -146,7 +152,7 @@ Sau khoảng 30 giây để PostgreSQL, Redis và Backend khởi tạo hoàn t�
 | :--- | :--- | :--- |
 | **Quản trị viên (Admin)** | `admin@spa.com` | `admin@123` |
 
-*(Tùy chọn: Nếu muốn kích hoạt tính năng gửi Email nhắc lịch hoặc upload ảnh lên Cloudinary, hãy sao chép file `.env.example` thành `.env`, điền thông tin SMTP/Cloudinary của bạn và chạy lại `docker compose up -d`).*
+*(Tùy chọn: Nếu muốn kích hoạt tính năng gửi Email nhắc lịch hoặc upload ảnh lên Cloudinary, hãy sao chép file `.env.prod.example` thành `.env.prod`, điền thông tin SMTP/Cloudinary của bạn và chạy lại `docker compose up -d`).*
 
 ---
 

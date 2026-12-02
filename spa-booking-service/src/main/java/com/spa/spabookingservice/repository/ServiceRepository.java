@@ -12,9 +12,11 @@ import java.util.List;
 
 @Repository
 public interface ServiceRepository extends JpaRepository<ServiceEntity, Long> {
-    List<ServiceEntity> findByStatus(String status);
 
-    @Query("SELECT s FROM ServiceEntity s WHERE " +
+    @Query("SELECT s FROM ServiceEntity s WHERE s.status = :status AND s.deleted = false")
+    List<ServiceEntity> findByStatus(@Param("status") String status);
+
+    @Query("SELECT s FROM ServiceEntity s WHERE s.deleted = false AND " +
             "(:keyword IS NULL OR :keyword = '' OR LOWER(s.name) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
             "AND (:category IS NULL OR :category = '' OR s.category = :category)")
     Page<ServiceEntity> searchServices(@Param("keyword") String keyword, @Param("category") String category, Pageable pageable);

@@ -2,7 +2,9 @@ package com.spa.spabookingservice.service.impl;
 
 import com.spa.spabookingservice.dto.appointment.AppointmentRequest;
 import com.spa.spabookingservice.dto.appointment.AppointmentResponse;
+import com.spa.spabookingservice.dto.appointment.RescheduleRequest;
 import com.spa.spabookingservice.entity.*;
+import com.spa.spabookingservice.exception.AppException;
 import com.spa.spabookingservice.repository.*;
 import com.spa.spabookingservice.service.EmailNotificationService;
 import com.spa.spabookingservice.service.NotificationService;
@@ -37,6 +39,7 @@ class AppointmentServiceImplTest {
     @Mock private BranchRepository branchRepository;
     @Mock private ServiceRepository serviceRepository;
     @Mock private StaffLeaveRepository staffLeaveRepository;
+    @Mock private StaffWorkHourRepository workHourRepository;
     @Mock private RedissonClient redissonClient;
     @Mock private TransactionTemplate transactionTemplate;
     @Mock private EmailNotificationService emailNotificationService;
@@ -61,7 +64,8 @@ class AppointmentServiceImplTest {
                 redissonClient,
                 transactionTemplate,
                 emailNotificationService,
-                notificationService
+                notificationService,
+                workHourRepository
         );
 
         customer = UserEntity.builder().id(1L).fullName("Khách A").email("khach@spa.com").phone("0901111111").build();
@@ -80,16 +84,21 @@ class AppointmentServiceImplTest {
         });
     }
 
+    private AppointmentRequest baseRequest(Long staffId, LocalTime start) {
+        AppointmentRequest req = new AppointmentRequest();
+        req.setBranchId(10L);
+        req.setServiceId(100L);
+        req.setStaffId(staffId);
+        req.setAppointmentDate(LocalDate.now().plusDays(3));
+        req.setStartTime(start);
+        return req;
+    }
+
     @Test
     @DisplayName("1. Đặt lịch thành công: Tính giờ kết thúc, tổng tiền, gửi email & nhả khóa Redis")
     void createAppointment_Success() throws InterruptedException {
         mockLockAndTx();
-        AppointmentRequest req = new AppointmentRequest();
-        req.setBranchId(10L);
-        req.setServiceId(100L);
-        req.setStaffId(2L);
-        req.setAppointmentDate(LocalDate.now().plusDays(3));
-        req.setStartTime(LocalTime.of(10, 0));
+        AppointmentRequest req = baseRequest(2L, LocalTime.of(10, 0));
 
         when(userRepository.findByEmail("khach@spa.com")).thenReturn(Optional.of(customer));
         when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
@@ -119,11 +128,7 @@ class AppointmentServiceImplTest {
     @DisplayName("2. Đặt lịch thất bại: Vượt quá giờ đóng cửa chi nhánh")
     void createAppointment_FailWhenOutsideCloseTime() throws InterruptedException {
         mockLockAndTx();
-        AppointmentRequest req = new AppointmentRequest();
-        req.setBranchId(10L);
-        req.setServiceId(100L);
-        req.setAppointmentDate(LocalDate.now().plusDays(3));
-        req.setStartTime(LocalTime.of(20, 30)); // + 60p = 21:30 > 21:00
+        AppointmentRequest req = baseRequest(null, LocalTime.of(20, 30)); // + 60p = 21:30 > 21:00
 
         when(userRepository.findByEmail("khach@spa.com")).thenReturn(Optional.of(customer));
         when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
@@ -149,12 +154,12 @@ class AppointmentServiceImplTest {
 
         when(appointmentRepository.findById(50L)).thenReturn(Optional.of(appointment));
 
-        assertThrows(IllegalStateException.class,
+        assertThrows(AppException.class,
                 () -> appointmentService.cancelAppointment("khach@spa.com", 50L, "Bận việc"));
     }
 
     @Test
-    @DisplayName("4. Admin phân công KTV (assignStaff): Khóa đúng lockKey, gán KTV và nhả khóa")
+    @DisplayName("4. Admin phân công KTV (assignStaff): Khóa theo (chi nhánh, ngày), gán KTV và nhả khóa")
     void assignStaff_SuccessWithDistributedLock() throws InterruptedException {
         mockLockAndTx();
         LocalDate date = LocalDate.now().plusDays(2);
@@ -180,7 +185,7 @@ class AppointmentServiceImplTest {
         AppointmentResponse res = appointmentService.assignStaff(77L, 2L);
 
         assertEquals(2L, res.getStaffId());
-        verify(redissonClient).getLock("lock:booking:staff:2:date:" + date);
+        verify(redissonClient).getLock("lock:booking:branch:10:date:" + date);
         verify(notificationService).sendToUser(eq("lan@spa.com"), anyString(), anyString(), anyString(), anyString());
         verify(rLock).unlock();
     }
@@ -189,11 +194,8 @@ class AppointmentServiceImplTest {
     @DisplayName("5. Đặt lịch thất bại: Thời gian đặt nằm trong quá khứ hoặc dưới 30 phút tới")
     void createAppointment_FailWhenTimeInPast() throws InterruptedException {
         mockLockAndTx();
-        AppointmentRequest req = new AppointmentRequest();
-        req.setBranchId(10L);
-        req.setServiceId(100L);
+        AppointmentRequest req = baseRequest(null, LocalTime.of(10, 0));
         req.setAppointmentDate(LocalDate.now().minusDays(1));
-        req.setStartTime(LocalTime.of(10, 0));
 
         when(userRepository.findByEmail("khach@spa.com")).thenReturn(Optional.of(customer));
         when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
@@ -231,5 +233,94 @@ class AppointmentServiceImplTest {
 
         assertTrue(ex.getMessage().contains("nghỉ phép"));
         verify(rLock).unlock();
+    }
+
+    @Test
+    @DisplayName("7. Không chọn KTV: hệ thống tự gán KTV đang rảnh của chi nhánh")
+    void createAppointment_AutoAssignsFreeStaff() throws InterruptedException {
+        mockLockAndTx();
+        AppointmentRequest req = baseRequest(null, LocalTime.of(10, 0));
+
+        when(userRepository.findByEmail("khach@spa.com")).thenReturn(Optional.of(customer));
+        when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
+        when(serviceRepository.findAllById(List.of(100L))).thenReturn(List.of(service));
+        when(userRepository.findActiveStaffByBranchId(10L)).thenReturn(List.of(staff));
+        when(appointmentRepository.save(any())).thenAnswer(inv -> {
+            AppointmentEntity a = inv.getArgument(0);
+            a.setId(90L);
+            a.setCreatedAt(OffsetDateTime.now());
+            return a;
+        });
+
+        AppointmentResponse res = appointmentService.createAppointment("khach@spa.com", req);
+
+        assertEquals(2L, res.getStaffId());
+        verify(notificationService).sendToUser(eq("lan@spa.com"), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("8. Không chọn KTV và chi nhánh hết KTV rảnh: từ chối thay vì nhận vô hạn")
+    void createAppointment_FailWhenNoStaffAvailable() throws InterruptedException {
+        mockLockAndTx();
+        AppointmentRequest req = baseRequest(null, LocalTime.of(10, 0));
+
+        when(userRepository.findByEmail("khach@spa.com")).thenReturn(Optional.of(customer));
+        when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
+        when(serviceRepository.findAllById(List.of(100L))).thenReturn(List.of(service));
+        when(userRepository.findActiveStaffByBranchId(10L)).thenReturn(List.of(staff));
+        when(appointmentRepository.existsStaffConflict(eq(2L), any(), any(), any())).thenReturn(true);
+
+        AppException ex = assertThrows(AppException.class,
+                () -> appointmentService.createAppointment("khach@spa.com", req));
+
+        assertTrue(ex.getMessage().contains("kín lịch"));
+        verify(appointmentRepository, never()).save(any());
+        verify(rLock).unlock();
+    }
+
+    @Test
+    @DisplayName("9. Đặt đích danh KTV thất bại: KTV không làm việc trong khung giờ đó")
+    void createAppointment_FailWhenStaffOutsideWorkHours() throws InterruptedException {
+        mockLockAndTx();
+        AppointmentRequest req = baseRequest(2L, LocalTime.of(10, 0));
+
+        when(userRepository.findByEmail("khach@spa.com")).thenReturn(Optional.of(customer));
+        when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
+        when(serviceRepository.findAllById(List.of(100L))).thenReturn(List.of(service));
+        when(userRepository.findById(2L)).thenReturn(Optional.of(staff));
+        when(workHourRepository.existsByStaffId(2L)).thenReturn(true);
+        when(workHourRepository.existsWorkingSlot(eq(2L), anyInt(), any(), any())).thenReturn(false);
+
+        AppException ex = assertThrows(AppException.class,
+                () -> appointmentService.createAppointment("khach@spa.com", req));
+
+        assertTrue(ex.getMessage().contains("không làm việc"));
+        verify(appointmentRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("10. Đổi lịch thất bại: Lịch hẹn hiện tại cách giờ hẹn dưới 24 tiếng")
+    void rescheduleAppointment_FailWithin24Hours() throws InterruptedException {
+        mockLockAndTx();
+        AppointmentEntity appointment = AppointmentEntity.builder()
+                .id(60L)
+                .customer(customer)
+                .branch(branch)
+                .status("CONFIRMED")
+                .appointmentDate(LocalDate.now())
+                .startTime(LocalTime.now().plusHours(2))
+                .endTime(LocalTime.now().plusHours(3))
+                .build();
+        when(appointmentRepository.findById(60L)).thenReturn(Optional.of(appointment));
+
+        RescheduleRequest req = new RescheduleRequest();
+        req.setAppointmentDate(LocalDate.now().plusDays(3));
+        req.setStartTime(LocalTime.of(10, 0));
+
+        AppException ex = assertThrows(AppException.class,
+                () -> appointmentService.rescheduleAppointment("khach@spa.com", 60L, req));
+
+        assertTrue(ex.getMessage().contains("24 giờ"));
+        verify(rLock, atLeastOnce()).unlock();
     }
 }

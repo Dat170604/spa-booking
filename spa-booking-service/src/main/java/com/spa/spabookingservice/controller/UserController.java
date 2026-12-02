@@ -103,7 +103,7 @@ public class UserController {
 
     @LogActivity(module = "USER", action = "UPDATE_USER", description = "Admin thay đổi thông tin tài khoản")
     @PatchMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or #id == authentication.principal.id")
+    @PreAuthorize("hasRole('ADMIN') or #id == authentication.principal.user().id")
     public ResponseEntity<UserResponse> updateUser(
             @PathVariable Long id,
             @Valid @RequestBody UserUpdateRequest request

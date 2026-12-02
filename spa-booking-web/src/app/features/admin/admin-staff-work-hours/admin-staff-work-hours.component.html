@@ -1,0 +1,81 @@
+<div class="p-6 space-y-6 bg-slate-900 text-slate-100 min-h-screen">
+  <div>
+    <h1 class="text-2xl font-bold text-white">🕒 Giờ Làm Việc Kỹ Thuật Viên</h1>
+    <p class="text-slate-400 text-sm">
+      Thiết lập ca làm hằng tuần. Khách chỉ đặt được khung giờ nằm trong ca; hệ thống tự gán KTV rảnh khi khách không chọn.
+    </p>
+  </div>
+
+  <div *ngIf="errorMessage" class="p-4 rounded-xl bg-rose-500/10 border border-rose-500/40 text-rose-400 text-sm flex justify-between">
+    <span>{{ errorMessage }}</span>
+    <button (click)="errorMessage = ''" class="font-bold">&times;</button>
+  </div>
+  <div *ngIf="successMessage" class="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/40 text-emerald-300 text-sm flex justify-between">
+    <span>{{ successMessage }}</span>
+    <button (click)="successMessage = ''" class="font-bold">&times;</button>
+  </div>
+
+  <div class="bg-slate-800/80 border border-slate-700 rounded-2xl p-5 space-y-2 max-w-xl">
+    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">Chọn kỹ thuật viên</label>
+    <select
+      [(ngModel)]="selectedStaffId"
+      (ngModelChange)="onStaffChange()"
+      class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+    >
+      <option [ngValue]="null">-- Chọn kỹ thuật viên --</option>
+      <option *ngFor="let st of staffList" [ngValue]="st.id">
+        {{ st.fullName }} — {{ st.branchName || 'Chưa gán chi nhánh' }}
+      </option>
+    </select>
+  </div>
+
+  <div *ngIf="isLoading" class="flex justify-center py-10">
+    <div class="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-emerald-500"></div>
+  </div>
+
+  <div *ngIf="selectedStaffId && !isLoading" class="bg-slate-800/80 border border-slate-700 rounded-2xl overflow-hidden max-w-3xl">
+    <table class="w-full text-left text-sm">
+      <thead class="bg-slate-900/60 text-xs uppercase tracking-wider text-slate-400">
+      <tr>
+        <th class="px-5 py-3">Ngày</th>
+        <th class="px-5 py-3">Làm việc</th>
+        <th class="px-5 py-3">Từ giờ</th>
+        <th class="px-5 py-3">Đến giờ</th>
+        <th class="px-5 py-3"></th>
+      </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-700/60">
+      <tr *ngFor="let r of rows" [class.opacity-50]="!r.enabled">
+        <td class="px-5 py-3 font-semibold text-white">{{ r.label }}</td>
+        <td class="px-5 py-3">
+          <input type="checkbox" [(ngModel)]="r.enabled" class="w-4 h-4 accent-emerald-500" />
+        </td>
+        <td class="px-5 py-3">
+          <input type="time" [(ngModel)]="r.startTime" [disabled]="!r.enabled"
+                 class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-xs" />
+        </td>
+        <td class="px-5 py-3">
+          <input type="time" [(ngModel)]="r.endTime" [disabled]="!r.enabled"
+                 class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-xs" />
+        </td>
+        <td class="px-5 py-3 text-right">
+          <button *ngIf="r.enabled" (click)="applyToAllEnabled(r)"
+                  class="text-[11px] text-emerald-400 hover:underline">Áp cho các ngày đã bật</button>
+        </td>
+      </tr>
+      </tbody>
+    </table>
+
+    <div class="px-5 py-4 border-t border-slate-700 flex items-center justify-between gap-4">
+      <p class="text-xs text-slate-400">
+        {{ configuredCount === 0
+        ? 'Chưa bật ngày nào: KTV làm theo giờ mở cửa chi nhánh (mặc định).'
+        : 'Ngày không bật = KTV nghỉ cả ngày, khách không đặt được.' }}
+      </p>
+      <button (click)="save()" [disabled]="isSaving"
+              class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold transition">
+        {{ isSaving ? 'Đang lưu...' : 'Lưu giờ làm việc' }}
+      </button>
+    </div>
+  </div>
+</div>

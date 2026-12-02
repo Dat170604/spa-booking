@@ -1,11 +1,15 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { Subject, Subscription, of } from 'rxjs';
+import { catchError, debounceTime, switchMap, tap } from 'rxjs/operators';
 import { BranchService } from '../../core/services/branch.service';
 import { SpaServiceService } from '../../core/services/spa-service.service';
 import { AppointmentService } from '../../core/services/appointment.service';
+import { AvailabilityService } from '../../core/services/availability.service';
 import { UserService } from '../../core/services/user.service';
+import { AvailableSlot } from '../../core/models/availability.model';
 
 @Component({
   selector: 'app-booking',
@@ -13,25 +17,32 @@ import { UserService } from '../../core/services/user.service';
   imports: [CommonModule, ReactiveFormsModule, RouterModule],
   templateUrl: './booking.component.html',
 })
-export class BookingComponent implements OnInit {
+export class BookingComponent implements OnInit, OnDestroy {
   bookingForm!: FormGroup;
   branches: any[] = [];
   services: any[] = [];
   staffList: any[] = [];
 
   selectedServiceIds: number[] = [];
-  busyRanges: { startTime: string; endTime: string }[] = [];
   timeSlots: string[] = [];
+
+  /** Trạng thái từng khung giờ do SERVER tính (giờ làm KTV, lịch đã có, nghỉ phép, sức chứa chi nhánh). */
+  slotMap = new Map<string, AvailableSlot>();
+  isLoadingSlots = false;
 
   minDate: string = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD theo giờ địa phương
   isSubmitting = false;
   errorMessage = '';
+
+  private availabilityRefresh$ = new Subject<void>();
+  private subscriptions = new Subscription();
 
   constructor(
     private fb: FormBuilder,
     private branchService: BranchService,
     private spaService: SpaServiceService,
     private appointmentService: AppointmentService,
+    private availabilityService: AvailabilityService,
     private userService: UserService,
     private route: ActivatedRoute,
     private router: Router,
@@ -43,7 +54,12 @@ export class BookingComponent implements OnInit {
 
     this.initForm();
     this.generateTimeSlots();
+    this.listenAvailability();
     this.loadInitialData();
+  }
+
+  ngOnDestroy(): void {
+    this.subscriptions.unsubscribe();
   }
 
   private initForm(): void {
@@ -54,6 +70,48 @@ export class BookingComponent implements OnInit {
       startTime: ['', Validators.required],
       notes: [''],
     });
+  }
+
+  /**
+   * Gộp các thay đổi liên tiếp (chọn dịch vụ, đổi ngày...) thành 1 lần gọi, và huỷ lần gọi cũ
+   * (switchMap) để kết quả cũ không đè kết quả mới.
+   */
+  private listenAvailability(): void {
+    this.subscriptions.add(
+      this.availabilityRefresh$
+        .pipe(
+          debounceTime(150),
+          tap(() => {
+            this.isLoadingSlots = true;
+            this.cdr.detectChanges();
+          }),
+          switchMap(() => {
+            const v = this.bookingForm.value;
+            if (!v.branchId || !v.appointmentDate) {
+              return of([] as AvailableSlot[]);
+            }
+            return this.availabilityService
+              .getSlots({
+                branchId: Number(v.branchId),
+                date: v.appointmentDate,
+                serviceIds: this.selectedServiceIds,
+                durationMinutes: this.selectedServiceIds.length ? undefined : 30,
+                staffId: v.staffId ? Number(v.staffId) : null,
+              })
+              .pipe(catchError(() => of([] as AvailableSlot[])));
+          }),
+        )
+        .subscribe((slots) => {
+          this.slotMap = new Map(slots.map((s) => [s.time, s]));
+          this.isLoadingSlots = false;
+          this.validateSelectedSlot();
+          this.cdr.detectChanges();
+        }),
+    );
+  }
+
+  private refreshAvailability(): void {
+    this.availabilityRefresh$.next();
   }
 
   private loadInitialData(): void {
@@ -92,10 +150,11 @@ export class BookingComponent implements OnInit {
           this.generateTimeSlots();
         }
       }
+      this.refreshAvailability();
     });
   }
 
-  // Sinh danh sách khung giờ cách nhau 30 phút dựa theo giờ mở cửa & đóng cửa của chi nhánh
+  // Danh sách khung giờ cách nhau 30 phút theo giờ chi nhánh (hiển thị ngay, trạng thái trống lấy từ server)
   generateTimeSlots(): void {
     const branch = this.selectedBranch;
     const openStr = branch?.openTime ? branch.openTime.slice(0, 5) : '08:00';
@@ -135,6 +194,7 @@ export class BookingComponent implements OnInit {
       this.selectedServiceIds.push(serviceId);
     }
     this.generateTimeSlots();
+    this.refreshAvailability(); // tổng thời lượng đổi -> khung trống đổi
   }
 
   isServiceSelected(serviceId: number): boolean {
@@ -144,7 +204,7 @@ export class BookingComponent implements OnInit {
   onBranchChange(): void {
     const branchId = this.bookingForm.get('branchId')?.value;
     this.bookingForm.patchValue({ staffId: null, startTime: '' });
-    this.busyRanges = [];
+    this.slotMap = new Map();
     this.generateTimeSlots();
 
     if (branchId) {
@@ -152,39 +212,23 @@ export class BookingComponent implements OnInit {
     } else {
       this.staffList = [];
     }
+    this.refreshAvailability();
   }
 
   onStaffOrDateChange(): void {
-    // Kiểm tra ngay nếu giờ đang chọn bị lùi vào quá khứ sau khi đổi ngày -> reset
     this.validateSelectedSlot();
-
-    const staffId = this.bookingForm.get('staffId')?.value;
-    const date = this.bookingForm.get('appointmentDate')?.value;
-
-    if (!staffId || !date) {
-      this.busyRanges = [];
-      return;
-    }
-
-    this.appointmentService.getStaffBusySlots(Number(staffId), date).subscribe({
-      next: (ranges) => {
-        this.busyRanges = ranges || [];
-        this.validateSelectedSlot();
-        this.cdr.detectChanges();
-      },
-      error: () => {
-        this.busyRanges = [];
-      },
-    });
+    this.refreshAvailability();
   }
 
-  // Kiểm tra khung giờ đã qua hoặc quá sát giờ hiện tại (dưới 30 phút)
+  // Khung đã qua hoặc quá sát giờ hiện tại (dưới 30 phút): tính ngay ở client cho phản hồi tức thì
   isSlotPast(slot: string): boolean {
+    if (this.slotMap.get(slot)?.reason === 'PAST') return true;
+
     const selectedDate: string | null = this.bookingForm.get('appointmentDate')?.value;
     if (!selectedDate) return false;
 
     const now = new Date();
-    const todayStr = now.toLocaleDateString('en-CA'); // YYYY-MM-DD
+    const todayStr = now.toLocaleDateString('en-CA');
 
     if (selectedDate > todayStr) return false;
     if (selectedDate < todayStr) return true;
@@ -196,36 +240,43 @@ export class BookingComponent implements OnInit {
       now.getDate(),
       hours,
       minutes,
-      0
+      0,
     );
-
-    const minAllowedTime = new Date(now.getTime() + 30 * 60 * 1000);
-    return slotDateTime < minAllowedTime;
+    return slotDateTime < new Date(now.getTime() + 30 * 60 * 1000);
   }
 
-  // Kiểm tra khung giờ này có bị trùng với lịch bận của KTV không
+  // Khung không đặt được vì KTV bận/nghỉ/ngoài ca, hoặc cả chi nhánh đã kín (không chọn KTV)
   isSlotBusy(slot: string): boolean {
-    if (!this.bookingForm.get('staffId')?.value || this.busyRanges.length === 0) {
-      return false;
-    }
-
-    const duration = this.totalDuration > 0 ? this.totalDuration : 30;
-    const slotStart = this.toMinutes(slot);
-    const slotEnd = slotStart + duration;
-
-    return this.busyRanges.some((range) => {
-      const busyStart = this.toMinutes(range.startTime);
-      const busyEnd = this.toMinutes(range.endTime);
-      return slotStart < busyEnd && slotEnd > busyStart;
-    });
+    const s = this.slotMap.get(slot);
+    return !!s && !s.available && s.reason !== 'PAST';
   }
 
-  // Nếu giờ đang chọn không hợp lệ (ngoài giờ mở cửa, đã qua, hoặc KTV bận) thì tự động bỏ chọn
+  /** Nhãn nhỏ hiển thị dưới giờ (đồng bộ với các trạng thái trong template). */
+  slotLabel(slot: string): string {
+    switch (this.slotMap.get(slot)?.reason) {
+      case 'FULL':
+        return 'Kín lịch';
+      case 'NO_STAFF':
+        return 'Chưa có KTV';
+      case 'STAFF_OFF':
+        return 'Ngoài ca';
+      case 'STAFF_LEAVE':
+        return 'KTV nghỉ';
+      case 'STAFF_BUSY':
+        return 'Đã bận';
+      default:
+        return 'Đã bận';
+    }
+  }
+
+  // Nếu giờ đang chọn không còn hợp lệ (ngoài giờ mở cửa, đã qua, hết chỗ) thì tự bỏ chọn
   private validateSelectedSlot(): void {
     const currentSlot = this.bookingForm.get('startTime')?.value;
     if (
       currentSlot &&
-      (!this.timeSlots.includes(currentSlot) || this.isSlotBusy(currentSlot) || this.isSlotPast(currentSlot))
+      (!this.timeSlots.includes(currentSlot) ||
+        this.isSlotBusy(currentSlot) ||
+        this.isSlotPast(currentSlot))
     ) {
       this.bookingForm.patchValue({ startTime: '' });
     }
@@ -298,13 +349,11 @@ export class BookingComponent implements OnInit {
       },
       error: (err) => {
         this.isSubmitting = false;
-        const msg = err?.error?.message || '';
-        if (msg.toLowerCase().includes('lỗi hệ thống') || err.status === 500) {
-          this.errorMessage =
-            'Kỹ thuật viên đã có lịch trong khung giờ này hoặc thời gian không hợp lệ. Vui lòng chọn khung giờ khác!';
-        } else {
-          this.errorMessage =
-            msg || 'Kỹ thuật viên đã có lịch hẹn trong khung giờ này. Vui lòng chọn giờ khác!';
+        this.errorMessage = err?.error?.message || 'Không thể đặt lịch, vui lòng thử lại!';
+        // Có thể vừa bị người khác đặt mất khung giờ -> tải lại trạng thái trống ngay
+        if (err?.status === 409) {
+          this.bookingForm.patchValue({ startTime: '' });
+          this.refreshAvailability();
         }
         this.cdr.detectChanges();
       },

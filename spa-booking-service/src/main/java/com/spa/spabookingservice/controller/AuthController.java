@@ -1,10 +1,13 @@
 package com.spa.spabookingservice.controller;
 
 import com.spa.spabookingservice.dto.auth.AuthResponse;
+import com.spa.spabookingservice.dto.auth.ForgotPasswordRequest;
 import com.spa.spabookingservice.dto.auth.LoginRequest;
 import com.spa.spabookingservice.dto.auth.RefreshTokenRequest;
 import com.spa.spabookingservice.dto.auth.RegisterRequest;
+import com.spa.spabookingservice.dto.auth.ResetPasswordRequest;
 import com.spa.spabookingservice.service.AuthService;
+import com.spa.spabookingservice.service.PasswordResetService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -19,6 +22,7 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final PasswordResetService passwordResetService;
 
     @PostMapping("/register")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
@@ -45,5 +49,18 @@ public class AuthController {
         String refreshToken = (request != null) ? request.getRefreshToken() : null;
         authService.logout(bearerToken, refreshToken);
         return ResponseEntity.ok(Map.of("message", "Đăng xuất thành công"));
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Map<String, String>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        passwordResetService.requestReset(request.getEmail());
+        return ResponseEntity.ok(Map.of("message",
+                "Nếu email tồn tại trong hệ thống, chúng tôi đã gửi hướng dẫn đặt lại mật khẩu."));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Map<String, String>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        passwordResetService.resetPassword(request.getToken(), request.getNewPassword());
+        return ResponseEntity.ok(Map.of("message", "Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại."));
     }
 }

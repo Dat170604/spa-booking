@@ -11,6 +11,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 
 import java.time.format.DateTimeFormatter;
 import java.util.stream.Collectors;
@@ -28,7 +29,6 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
 
-    // 1. Gửi thông báo đặt lịch thành công
     @Override
     @Async
     public void sendBookingCreatedEmail(AppointmentEntity appointment) {
@@ -49,7 +49,7 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
                         <li><b>Tổng chi phí dự kiến:</b> %,.0f VNĐ</li>
                         <li><b>Trạng thái hiện tại:</b> Chờ xác nhận (PENDING)</li>
                     </ul>
-                    <p><i>Lưu ý: Bạn có thể hủy lịch miễn phí trước giờ hẹn ít nhất 24 giờ trên hệ thống.</i></p>
+                    <p><i>Lưu ý: Bạn có thể đổi hoặc hủy lịch miễn phí trước giờ hẹn ít nhất 24 giờ trên hệ thống.</i></p>
                     <p>Trân trọng,<br/><b>Đội ngũ Lotus Spa</b></p>
                 </div>
                 """.formatted(
@@ -67,7 +67,6 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
         sendHtmlEmail(to, subject, html);
     }
 
-    // 2. Gửi thông báo thay đổi trạng thái lịch hẹn (CONFIRMED, COMPLETED, CANCELLED)
     @Override
     @Async
     public void sendStatusChangedEmail(AppointmentEntity appointment, String reason) {
@@ -81,7 +80,7 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
 
         String subject = String.format("[Lotus Spa] Lịch hẹn #%d của bạn %s", appointment.getId(), statusText);
         String reasonBlock = (reason != null && !reason.isBlank())
-                ? "<p><b>Ghi chú / Lý do:</b> " + reason + "</p>"
+                ? "<p><b>Ghi chú / Lý do:</b> " + HtmlUtils.htmlEscape(reason) + "</p>"
                 : "";
 
         String html = """
@@ -105,7 +104,6 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
         sendHtmlEmail(to, subject, html);
     }
 
-    // 3. Gửi thông báo nhắc lịch sắp diễn ra
     @Override
     @Async
     public void sendAppointmentReminderEmail(AppointmentEntity appointment) {
@@ -132,6 +130,25 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
         sendHtmlEmail(to, subject, html);
     }
 
+    @Override
+    @Async
+    public void sendPasswordResetEmail(String to, String fullName, String resetLink) {
+        String subject = "[Lotus Spa] Đặt lại mật khẩu của bạn";
+        String html = """
+                <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+                    <h2 style="color: #2e7d32;">Yêu cầu đặt lại mật khẩu</h2>
+                    <p>Xin chào <b>%s</b>,</p>
+                    <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn.
+                       Nhấn vào nút bên dưới để tạo mật khẩu mới (liên kết có hiệu lực trong <b>15 phút</b>, dùng 1 lần):</p>
+                    <p><a href="%s" style="display:inline-block;padding:10px 20px;background:#059669;color:#fff;
+                       text-decoration:none;border-radius:8px;font-weight:bold;">Đặt lại mật khẩu</a></p>
+                    <p style="font-size:12px;color:#777;">Nếu bạn không yêu cầu, hãy bỏ qua email này, mật khẩu của bạn vẫn an toàn.</p>
+                </div>
+                """.formatted(HtmlUtils.htmlEscape(fullName), HtmlUtils.htmlEscape(resetLink));
+
+        sendHtmlEmail(to, subject, html);
+    }
+
     private String getServiceNames(AppointmentEntity appointment) {
         return appointment.getDetails().stream()
                 .map(d -> d.getService().getName())
@@ -149,8 +166,10 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
             mailSender.send(message);
             log.info("Đã gửi email thông báo tới {}: {}", to, subject);
         } catch (MessagingException e) {
-            // Bắt lỗi log lại chứ không throw exception làm ảnh hưởng luồng chính
             log.error("Lỗi khi gửi email tới {}: {}", to, e.getMessage());
+        } catch (RuntimeException e) {
+            // Chưa cấu hình SMTP (MAIL_USERNAME rỗng) -> chỉ log, không làm hỏng luồng chính
+            log.error("Không gửi được email tới {}: {}", to, e.getMessage());
         }
     }
 }

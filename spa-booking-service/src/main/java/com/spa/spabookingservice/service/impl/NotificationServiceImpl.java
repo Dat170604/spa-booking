@@ -10,6 +10,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 
@@ -22,9 +24,7 @@ public class NotificationServiceImpl implements NotificationService {
     private final UserRepository userRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
-    /**
-     * Gửi thông báo cá nhân tới 1 người dùng cụ thể (lưu DB + đẩy real-time qua WebSocket)
-     */
+    @Override
     @Transactional
     public void sendToUser(String recipientEmail, String title, String message, String type, String targetUrl) {
         NotificationEntity saved = notificationRepository.save(NotificationEntity.builder()
@@ -35,34 +35,52 @@ public class NotificationServiceImpl implements NotificationService {
                 .targetUrl(targetUrl)
                 .build());
 
-        // Đẩy tới kênh riêng của user: /user/queue/notifications
-        messagingTemplate.convertAndSendToUser(recipientEmail, "/queue/notifications", saved);
+        pushAfterCommit(recipientEmail, saved);
     }
 
-    /**
-     * Gửi thông báo tới toàn bộ Quản trị viên (ROLE_ADMIN)
-     */
+    /** Chỉ đẩy WebSocket sau khi DB đã COMMIT để client không nhận thông báo của dữ liệu bị rollback. */
+    private void pushAfterCommit(String email, NotificationEntity saved) {
+        Runnable push = () -> {
+            try {
+                messagingTemplate.convertAndSendToUser(email, "/queue/notifications", saved);
+            } catch (Exception e) {
+                log.warn("Không đẩy được thông báo realtime tới {}: {}", email, e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    push.run();
+                }
+            });
+        } else {
+            push.run();
+        }
+    }
+
+    @Override
     @Transactional
     public void sendToAllAdmins(String title, String message, String type, String targetUrl) {
-        List<UserEntity> admins = userRepository.findAll().stream()
-                .filter(u -> u.getRoles().stream().anyMatch(r -> r.getName().contains("ADMIN")))
-                .toList();
-
+        List<UserEntity> admins = userRepository.findAllByRoleName("ROLE_ADMIN");
         for (UserEntity admin : admins) {
             sendToUser(admin.getEmail(), title, message, type, targetUrl);
         }
     }
 
+    @Override
     @Transactional(readOnly = true)
     public List<NotificationEntity> getMyNotifications(String email) {
         return notificationRepository.findTop20ByRecipientEmailOrderByCreatedAtDesc(email);
     }
 
+    @Override
     @Transactional(readOnly = true)
     public long getUnreadCount(String email) {
         return notificationRepository.countByRecipientEmailAndReadFalse(email);
     }
 
+    @Override
     @Transactional
     public void markAsRead(Long id, String email) {
         notificationRepository.findById(id).ifPresent(n -> {
@@ -73,6 +91,7 @@ public class NotificationServiceImpl implements NotificationService {
         });
     }
 
+    @Override
     @Transactional
     public void markAllAsRead(String email) {
         notificationRepository.markAllAsReadByEmail(email);

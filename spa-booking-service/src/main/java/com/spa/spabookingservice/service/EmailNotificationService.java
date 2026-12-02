@@ -9,5 +9,5 @@ public interface EmailNotificationService {
 
     void sendAppointmentReminderEmail(AppointmentEntity appointment);
 
-
+    void sendPasswordResetEmail(String to, String fullName, String resetLink);
 }

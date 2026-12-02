@@ -1,0 +1,40 @@
+# Kích hoạt bằng SPRING_PROFILES_ACTIVE=prod
+# Không có giá trị mặc định cho bí mật: thiếu biến môi trường thì ứng dụng KHÔNG khởi động (fail-fast).
+spring:
+  web:
+    error:
+      include-message: never
+      include-binding-errors: never
+
+  datasource:
+    password: ${DB_PASSWORD}
+
+  data:
+    redis:
+      password: ${REDIS_PASSWORD}
+
+  jpa:
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+management:
+  endpoint:
+    health:
+      show-details: never
+
+app:
+  frontend-url: ${FRONTEND_URL}
+  admin:
+    password: ${ADMIN_PASSWORD}
+  jwt:
+    secret: ${JWT_SECRET}
+  cors:
+    allowed-origins: ${ALLOWED_ORIGINS}

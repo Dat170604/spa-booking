@@ -3,12 +3,14 @@ package com.spa.spabookingservice.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.SQLDelete;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "services")
+@SQLDelete(sql = "UPDATE services SET deleted = true, deleted_at = now(), status = 'INACTIVE' WHERE id = ?")
 @Getter
 @Setter
 @Builder
@@ -24,10 +26,10 @@ public class ServiceEntity {
     private String name;
 
     @Column(length = 50)
-    private String category; // Thêm danh mục (MASSAGE, SKINCARE, BODY_CARE, HAIR_NAIL, COMBO)
+    private String category; // MASSAGE, SKINCARE, BODY_CARE, HAIR_NAIL, COMBO
 
     @Column(name = "image_url", length = 500)
-    private String imageUrl; // Thêm đường dẫn hình ảnh
+    private String imageUrl;
 
     @Column(columnDefinition = "TEXT")
     private String description;
@@ -45,4 +47,11 @@ public class ServiceEntity {
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private OffsetDateTime createdAt;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean deleted = false;
+
+    @Column(name = "deleted_at")
+    private OffsetDateTime deletedAt;
 }

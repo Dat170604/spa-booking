@@ -91,7 +91,11 @@ export class AppointmentService {
   }
 
   // Lấy danh sách lịch làm việc được phân công cho nhân viên đang đăng nhập
-  getMyStaffSchedule(status: string = '', date?: string, page: number = 0, size: number = 50,
+  getMyStaffSchedule(
+    status: string = '',
+    date?: string,
+    page: number = 0,
+    size: number = 50,
   ): Observable<any> {
     let params = new HttpParams().set('page', page.toString()).set('size', size.toString());
 
@@ -99,5 +103,12 @@ export class AppointmentService {
     if (date) params = params.set('date', date);
 
     return this.http.get<any>(`${this.apiUrl}/my-schedule`, { params });
+  }
+
+  rescheduleAppointment(
+    id: number,
+    payload: { appointmentDate: string; startTime: string },
+  ): Observable<any> {
+    return this.http.patch<any>(`${this.apiUrl}/${id}/reschedule`, payload);
   }
 }

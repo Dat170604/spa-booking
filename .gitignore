@@ -1,9 +1,9 @@
 # ==========================================
 # 1. BIẾN MÔI TRƯỜNG & BÍ MẬT (BẢO MẬT)
 # ==========================================
-.env
+.env.prod
 .env.*
-!.env.example
+!.env.prod.example
 *.pem
 *.key
 application-local.yml
@@ -25,6 +25,8 @@ out/
 *.ear
 hs_err_pid*
 replay_pid*
+backups/
+bin/
 
 # ==========================================
 # 3. FRONTEND: ANGULAR & NODE.JS (spa-booking-web)

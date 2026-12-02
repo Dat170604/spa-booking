@@ -1,0 +1,11 @@
+# HTTPS tự động (Let's Encrypt) cho {$DOMAIN}. Cần trỏ DNS về server và mở cổng 80/443.
+{$DOMAIN} {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	reverse_proxy frontend:80
+}

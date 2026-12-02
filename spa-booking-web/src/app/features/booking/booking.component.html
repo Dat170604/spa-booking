@@ -117,8 +117,9 @@
                 <span class="flex items-center gap-1 text-slate-500">
                   <span class="w-2.5 h-2.5 rounded-sm bg-slate-900 border border-slate-800 inline-block"></span> Đã qua giờ
                 </span>
-                <span *ngIf="bookingForm.get('staffId')?.value" class="flex items-center gap-1 text-rose-400">
-                  <span class="w-2.5 h-2.5 rounded-sm bg-rose-950/60 border border-rose-800/60 inline-block"></span> KTV đã có lịch
+                <span class="flex items-center gap-1 text-rose-400">
+                  <span class="w-2.5 h-2.5 rounded-sm bg-rose-950/60 border border-rose-800/60 inline-block"></span>
+                  {{ bookingForm.get('staffId')?.value ? 'KTV không rảnh' : 'Đã kín lịch' }}
                 </span>
               </div>
             </div>
@@ -139,7 +140,7 @@
               >
                 <span>{{ slot }}</span>
                 <span *ngIf="isSlotBusy(slot)" class="text-[9px] font-sans no-underline text-rose-400 mt-0.5">
-                  Đã bận
+                  {{ slotLabel(slot) }}
                 </span>
                 <span *ngIf="!isSlotBusy(slot) && isSlotPast(slot)" class="text-[9px] font-sans no-underline text-slate-500 mt-0.5">
                   Đã qua
@@ -148,6 +149,7 @@
             </div>
           </div>
         </div>
+        <p *ngIf="isLoadingSlots" class="text-xs text-slate-400">Đang cập nhật khung giờ trống...</p>
 
         <!-- Bước 5: Ghi chú thêm -->
         <div class="space-y-2">

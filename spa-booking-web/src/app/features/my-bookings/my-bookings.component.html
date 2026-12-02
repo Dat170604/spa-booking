@@ -76,20 +76,28 @@
           </div>
 
           <div class="flex flex-col items-end gap-1.5">
-            <!-- Chỉ cho phép hủy khi lịch đang PENDING/CONFIRMED và còn trước giờ hẹn >= 24h -->
-            <button
-              *ngIf="canCancel(item)"
-              (click)="cancelBooking(item)"
-              class="px-4 py-2 rounded-xl bg-rose-600/15 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 text-xs font-semibold transition"
-            >
-              Hủy lịch hẹn
-            </button>
+            <div class="flex flex-wrap justify-end gap-2">
+              <button
+                *ngIf="canReschedule(item)"
+                (click)="openReschedule(item)"
+                class="px-4 py-2 rounded-xl bg-sky-600/15 hover:bg-sky-600 text-sky-400 hover:text-white border border-sky-500/30 text-xs font-semibold transition"
+              >
+                Đổi lịch
+              </button>
+              <button
+                *ngIf="canCancel(item)"
+                (click)="cancelBooking(item)"
+                class="px-4 py-2 rounded-xl bg-rose-600/15 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/30 text-xs font-semibold transition"
+              >
+                Hủy lịch hẹn
+              </button>
+            </div>
 
             <span
               *ngIf="(item.status === 'PENDING' || item.status === 'CONFIRMED') && !canCancel(item)"
               class="text-[11px] text-amber-400/80 italic text-right max-w-[230px]"
             >
-              * Chỉ được hủy online trước 24h. Vui lòng gọi chi nhánh nếu cần đổi lịch.
+              * Chỉ được đổi/hủy online trước 24h. Vui lòng gọi chi nhánh nếu cần hỗ trợ.
             </span>
 
             <a
@@ -114,6 +122,77 @@
       >
         Khám phá dịch vụ ngay
       </a>
+    </div>
+  </div>
+
+  <!-- Modal đổi lịch -->
+  <div *ngIf="isRescheduleOpen && reschedulingItem" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div class="bg-slate-800 border border-slate-700 w-full max-w-lg p-6 rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-slate-700 pb-3">
+        <h3 class="text-lg font-bold text-white">Đổi lịch hẹn #{{ reschedulingItem.id }}</h3>
+        <button (click)="closeReschedule()" class="text-slate-400 hover:text-white text-lg">✕</button>
+      </div>
+
+      <p class="text-xs text-slate-300 leading-relaxed">
+        Hiện tại: <strong class="text-emerald-400">{{ reschedulingItem.startTime?.slice(0, 5) }}</strong>
+        ngày <strong class="text-emerald-400">{{ reschedulingItem.appointmentDate | date:'dd/MM/yyyy' }}</strong>
+        tại {{ reschedulingItem.branchName }}. Sau khi đổi, lịch sẽ chờ xác nhận lại.
+      </p>
+
+      <div *ngIf="rescheduleError" class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/40 text-rose-400 text-xs">
+        {{ rescheduleError }}
+      </div>
+
+      <div class="space-y-1.5">
+        <label class="block text-xs font-semibold text-slate-300">Ngày mới</label>
+        <input
+          type="date"
+          [min]="minDate"
+          [(ngModel)]="rescheduleDate"
+          (change)="onRescheduleDateChange()"
+          class="w-full sm:w-60 bg-slate-900 border border-slate-700 text-white rounded-xl px-4 py-2.5 text-sm outline-none focus:border-emerald-500"
+        />
+      </div>
+
+      <div class="space-y-2">
+        <label class="block text-xs font-semibold text-slate-300">Giờ bắt đầu mới</label>
+        <div class="grid grid-cols-3 sm:grid-cols-4 gap-2">
+          <button
+            type="button"
+            *ngFor="let slot of rescheduleSlots"
+            [disabled]="isSlotPast(slot) || isSlotBusy(slot)"
+            (click)="rescheduleTime = slot"
+            [ngClass]="{
+              'bg-emerald-600 text-white border-emerald-500 font-bold': rescheduleTime === slot,
+              'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500': rescheduleTime !== slot && !isSlotPast(slot) && !isSlotBusy(slot),
+              'bg-slate-900/50 text-slate-600 border-slate-800 line-through cursor-not-allowed': isSlotPast(slot) || isSlotBusy(slot)
+            }"
+            class="py-2 rounded-xl border text-xs font-mono transition"
+          >
+            {{ slot }}
+          </button>
+        </div>
+        <p *ngIf="isLoadingSlots" class="text-xs text-slate-400">Đang tải khung giờ trống...</p>
+        <p *ngIf="!isLoadingSlots && rescheduleSlots.length > 0" class="text-[11px] text-slate-500">
+          Khung gạch ngang là đã qua giờ hoặc đã kín lịch.
+        </p>
+        <p *ngIf="!isLoadingSlots && rescheduleSlots.length === 0" class="text-xs text-amber-400">
+          Không còn khung giờ nào trong ngày này, vui lòng chọn ngày khác.
+        </p>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2 border-t border-slate-700">
+        <button (click)="closeReschedule()" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold transition">
+          Quay lại
+        </button>
+        <button
+          (click)="submitReschedule()"
+          [disabled]="!rescheduleTime || isRescheduling"
+          class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold transition"
+        >
+          {{ isRescheduling ? 'Đang đổi...' : 'Xác nhận đổi lịch' }}
+        </button>
+      </div>
     </div>
   </div>
 </div>

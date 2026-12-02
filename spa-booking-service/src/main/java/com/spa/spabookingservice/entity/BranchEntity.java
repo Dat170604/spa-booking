@@ -2,11 +2,14 @@ package com.spa.spabookingservice.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.SQLDelete;
 
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "branches")
+@SQLDelete(sql = "UPDATE branches SET deleted = true, deleted_at = now(), is_active = false WHERE id = ?")
 @Getter
 @Setter
 @Builder
@@ -45,4 +48,11 @@ public class BranchEntity {
     @Builder.Default
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean deleted = false;
+
+    @Column(name = "deleted_at")
+    private OffsetDateTime deletedAt;
 }

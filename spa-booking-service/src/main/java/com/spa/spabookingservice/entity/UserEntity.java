@@ -3,6 +3,7 @@ package com.spa.spabookingservice.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.SQLDelete;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.OffsetDateTime;
@@ -11,6 +12,7 @@ import java.util.Set;
 
 @Entity
 @Table(name = "users")
+@SQLDelete(sql = "UPDATE users SET deleted = true, deleted_at = now(), status = 'INACTIVE' WHERE id = ?")
 @Getter
 @Setter
 @Builder
@@ -61,4 +63,11 @@ public class UserEntity {
 
     @Column(name = "avatar_url", length = 500)
     private String avatarUrl;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean deleted = false;
+
+    @Column(name = "deleted_at")
+    private OffsetDateTime deletedAt;
 }

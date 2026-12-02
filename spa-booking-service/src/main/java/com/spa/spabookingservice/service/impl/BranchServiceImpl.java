@@ -88,6 +88,7 @@ public class BranchServiceImpl implements BranchService {
     @Cacheable(value = "branch_detail", key = "#id")
     public BranchResponse getBranchById(Long id) {
         BranchEntity branch = branchRepository.findById(id)
+                .filter(b -> !b.isDeleted())
                 .orElseThrow(() -> new AppException(ErrorCode.NOT_FOUND, "Không tìm thấy chi nhánh"));
         return mapToResponse(branch);
     }

@@ -1,8 +1,9 @@
 package com.spa.spabookingservice.controller;
 
-import com.spa.spabookingservice.audit.LogActivity;
 import com.spa.spabookingservice.dto.appointment.AppointmentRequest;
 import com.spa.spabookingservice.dto.appointment.AppointmentResponse;
+import com.spa.spabookingservice.dto.appointment.BusySlotResponse;
+import com.spa.spabookingservice.dto.appointment.RescheduleRequest;
 import com.spa.spabookingservice.service.AppointmentService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -25,8 +26,6 @@ public class AppointmentController {
 
     private final AppointmentService appointmentService;
 
-    // 1. Khách hàng đặt lịch mới
-    @LogActivity(module = "APPOINTMENT", action = "CREATE_APPOINTMENT", description = "Khách hàng đặt lịch hẹn mới")
     @PostMapping
     public ResponseEntity<AppointmentResponse> createAppointment(
             Authentication authentication,
@@ -35,7 +34,6 @@ public class AppointmentController {
         return ResponseEntity.ok(appointmentService.createAppointment(authentication.getName(), request));
     }
 
-    // 2. Khách hàng xem lịch hẹn cá nhân
     @GetMapping("/my-appointments")
     public ResponseEntity<Page<AppointmentResponse>> getMyAppointments(
             Authentication authentication,
@@ -47,7 +45,6 @@ public class AppointmentController {
         );
     }
 
-    // 3. Khách hàng tự hủy lịch hẹn
     @PatchMapping("/{id}/cancel")
     public ResponseEntity<AppointmentResponse> cancelAppointment(
             Authentication authentication,
@@ -55,12 +52,19 @@ public class AppointmentController {
             @RequestBody(required = false) Map<String, String> body
     ) {
         String reason = body != null ? body.get("reason") : null;
-        return ResponseEntity.ok(
-                appointmentService.cancelAppointment(authentication.getName(), id, reason)
-        );
+        return ResponseEntity.ok(appointmentService.cancelAppointment(authentication.getName(), id, reason));
     }
 
-    // 4. Admin / Staff tìm kiếm & lọc toàn bộ lịch hẹn
+    /** Khách tự đổi ngày/giờ lịch hẹn (trước giờ hẹn >= 24h). */
+    @PatchMapping("/{id}/reschedule")
+    public ResponseEntity<AppointmentResponse> rescheduleAppointment(
+            Authentication authentication,
+            @PathVariable Long id,
+            @Valid @RequestBody RescheduleRequest request
+    ) {
+        return ResponseEntity.ok(appointmentService.rescheduleAppointment(authentication.getName(), id, request));
+    }
+
     @GetMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
     public ResponseEntity<Page<AppointmentResponse>> searchAppointments(
@@ -76,15 +80,12 @@ public class AppointmentController {
         );
     }
 
-    // 5. Xem chi tiết lịch hẹn
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
     public ResponseEntity<AppointmentResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(appointmentService.getById(id));
     }
 
-    // 6. Admin cập nhật trạng thái (CONFIRMED, COMPLETED, CANCELLED, NO_SHOW)
-    @LogActivity(module = "APPOINTMENT", action = "UPDATE_APPOINTMENT_STATUS", description = "Admin cập nhật trạng thái lịch hẹn")
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<AppointmentResponse> updateStatus(
@@ -95,8 +96,16 @@ public class AppointmentController {
         return ResponseEntity.ok(appointmentService.updateStatus(id, status, reason));
     }
 
-    // 7. Admin phân công kỹ thuật viên
-    @LogActivity(module = "APPOINTMENT", action = "ASSIGN_STAFF", description = "Admin phân công kỹ thuật viên")
+    /** KTV tự xác nhận hoàn thành lịch được phân công cho mình. */
+    @PatchMapping("/{id}/complete")
+    @PreAuthorize("hasRole('STAFF')")
+    public ResponseEntity<AppointmentResponse> completeMyAppointment(
+            Authentication authentication,
+            @PathVariable Long id
+    ) {
+        return ResponseEntity.ok(appointmentService.completeByStaff(authentication.getName(), id));
+    }
+
     @PatchMapping("/{id}/assign-staff")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<AppointmentResponse> assignStaff(
@@ -107,7 +116,7 @@ public class AppointmentController {
     }
 
     @GetMapping("/staff-busy-slots")
-    public ResponseEntity<List<AppointmentResponse>> getStaffBusySlots(
+    public ResponseEntity<List<BusySlotResponse>> getStaffBusySlots(
             @RequestParam Long staffId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
     ) {

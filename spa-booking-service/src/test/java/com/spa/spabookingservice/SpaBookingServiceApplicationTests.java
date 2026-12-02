@@ -1,15 +1,11 @@
 package com.spa.spabookingservice;
 
-import org.junit.jupiter.api.Tag;
+import com.spa.spabookingservice.support.AbstractIntegrationTest;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@Tag("integration")
-@SpringBootTest
-class SpaBookingServiceApplicationTests {
+class SpaBookingServiceApplicationTests extends AbstractIntegrationTest {
 
     @Test
     void contextLoads() {
     }
-
 }

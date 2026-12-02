@@ -16,7 +16,6 @@ public interface AppointmentRepository extends JpaRepository<AppointmentEntity, 
     @EntityGraph(attributePaths = {"branch", "customer", "details", "details.service", "details.staff"})
     Page<AppointmentEntity> findByCustomerIdOrderByAppointmentDateDescStartTimeDesc(Long customerId, Pageable pageable);
 
-    // Kiểm tra trùng lịch của KTV dựa trên bảng appointment_details
     @Query("""
         SELECT COUNT(d) > 0 FROM AppointmentDetailEntity d
         JOIN d.appointment a
@@ -30,6 +29,24 @@ public interface AppointmentRepository extends JpaRepository<AppointmentEntity, 
             @Param("date") LocalDate date,
             @Param("startTime") LocalTime startTime,
             @Param("endTime") LocalTime endTime
+    );
+
+    /** Như existsStaffConflict nhưng bỏ qua chính lịch hẹn đang được đổi giờ. */
+    @Query("""
+        SELECT COUNT(d) > 0 FROM AppointmentDetailEntity d
+        JOIN d.appointment a
+        WHERE d.staff.id = :staffId
+          AND a.id <> :excludeId
+          AND a.appointmentDate = :date
+          AND a.status NOT IN ('CANCELLED')
+          AND (a.startTime < :endTime AND a.endTime > :startTime)
+    """)
+    boolean existsStaffConflictExcluding(
+            @Param("staffId") Long staffId,
+            @Param("date") LocalDate date,
+            @Param("startTime") LocalTime startTime,
+            @Param("endTime") LocalTime endTime,
+            @Param("excludeId") Long excludeId
     );
 
     @EntityGraph(attributePaths = {"branch", "customer", "details", "details.service", "details.staff"})
@@ -97,7 +114,6 @@ public interface AppointmentRepository extends JpaRepository<AppointmentEntity, 
             @Param("toTime") LocalTime toTime
     );
 
-    // Tìm các lịch hẹn đã qua ngày hẹn (hoặc qua giờ hẹn hôm nay) nhưng vẫn treo ở trạng thái PENDING hoặc CONFIRMED
     @Query("""
             SELECT a FROM AppointmentEntity a
             WHERE a.status IN ('PENDING', 'CONFIRMED')
@@ -107,4 +123,38 @@ public interface AppointmentRepository extends JpaRepository<AppointmentEntity, 
             @Param("today") LocalDate today,
             @Param("nowTime") LocalTime nowTime
     );
+
+    // ==================== THỐNG KÊ DASHBOARD (tính ở DB) ====================
+
+    /** [status, count, sum(totalAmount)] */
+    @Query("""
+            SELECT a.status, COUNT(a), SUM(a.totalAmount) FROM AppointmentEntity a
+            WHERE (:branchId IS NULL OR a.branch.id = :branchId)
+            GROUP BY a.status
+            """)
+    List<Object[]> aggregateByStatus(@Param("branchId") Long branchId);
+
+    /** [appointmentDate, count, sum(totalAmount)] – bỏ lịch đã hủy */
+    @Query("""
+            SELECT a.appointmentDate, COUNT(a), SUM(a.totalAmount) FROM AppointmentEntity a
+            WHERE a.appointmentDate BETWEEN :from AND :to
+              AND a.status <> 'CANCELLED'
+              AND (:branchId IS NULL OR a.branch.id = :branchId)
+            GROUP BY a.appointmentDate
+            """)
+    List<Object[]> aggregateDaily(
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to,
+            @Param("branchId") Long branchId
+    );
+
+    /** [serviceName, count, sum(price)] – giảm dần theo lượt đặt; truyền Pageable để lấy top N */
+    @Query("""
+            SELECT d.service.name, COUNT(d), SUM(d.price) FROM AppointmentDetailEntity d
+            WHERE d.appointment.status <> 'CANCELLED'
+              AND (:branchId IS NULL OR d.appointment.branch.id = :branchId)
+            GROUP BY d.service.name
+            ORDER BY COUNT(d) DESC
+            """)
+    List<Object[]> topServices(@Param("branchId") Long branchId, Pageable pageable);
 }

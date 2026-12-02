@@ -42,11 +42,6 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     testAnnotationProcessor 'org.projectlombok:lombok'
     implementation 'org.springframework.boot:spring-boot-starter-web'
-    implementation 'org.springframework.boot:spring-boot-starter-security'
-    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
-    compileOnly 'org.projectlombok:lombok'
-    annotationProcessor 'org.projectlombok:lombok'
-    runtimeOnly 'org.postgresql:postgresql'
     implementation 'io.jsonwebtoken:jjwt-api:0.11.5'
     runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.11.5'
     runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.11.5'
@@ -54,23 +49,33 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.flywaydb:flyway-core'
     implementation 'org.redisson:redisson:3.45.1'
+    // Rate limit hiện dùng Redis INCR/Lua trực tiếp (RateLimitFilter); giữ Bucket4j nếu bạn còn dùng chỗ khác
     implementation 'com.bucket4j:bucket4j_jdk17-core:8.14.0'
     implementation 'com.bucket4j:bucket4j_jdk17-redis-common:8.14.0'
     implementation 'com.bucket4j:bucket4j_jdk17-lettuce:8.14.0'
-    implementation 'org.springframework.boot:spring-boot-starter-mail'
     implementation 'com.cloudinary:cloudinary-http44:1.39.0'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.5'
-    implementation 'org.springframework.boot:spring-boot-starter-aspectj'
+
+    // Testcontainers: chỉ dùng module lõi (GenericContainer) để không phụ thuộc tên artifact theo từng phiên bản.
+    // Phiên bản do Spring Boot BOM quản lý.
+    testImplementation 'org.testcontainers:testcontainers'
 }
 
 tasks.named('test') {
     useJUnitPlatform {
-        excludeTags 'integration' // Mặc định ./gradlew test bỏ qua các test cần DB/Redis thật
+        excludeTags 'integration' // ./gradlew test chỉ chạy unit test (Mockito), không cần Docker
     }
 }
 
+// Test tích hợp dùng Testcontainers (Postgres + Redis thật) -> cần Docker. Chạy: ./gradlew integrationTest
 tasks.register('integrationTest', Test) {
+    description = 'Chạy test tích hợp (Testcontainers)'
+    group = 'verification'
+    // Task kiểu Test tự đăng ký KHÔNG tự có classpath -> phải gán thủ công, nếu không sẽ không chạy test nào
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform {
-        includeTags 'integration' // Chạy riêng khi bật Docker PostgreSQL & Redis
+        includeTags 'integration'
     }
+    shouldRunAfter tasks.named('test')
 }

@@ -22,7 +22,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class RefreshTokenServiceImpl implements RefreshTokenService {
 
-    @Value("${jwt.refresh-expiration-ms:604800000}")
+    @Value("${app.jwt.refresh-expiration-ms:604800000}")
     private Long refreshTokenDurationMs;
 
     private final RefreshTokenRepository refreshTokenRepository;
@@ -38,9 +38,6 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     public RefreshTokenEntity createRefreshToken(Long userId) {
         UserEntity user = userRepository.findById(userId)
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
-
-        // Xóa các token cũ của user nếu có
-        refreshTokenRepository.deleteByUser(user);
 
         RefreshTokenEntity refreshToken = RefreshTokenEntity.builder()
                 .user(user)

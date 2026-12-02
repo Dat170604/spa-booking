@@ -32,6 +32,20 @@ export const routes: Routes = [
       import('./features/auth/register/register.component').then((m) => m.RegisterComponent),
   },
   {
+    path: 'forgot-password',
+    loadComponent: () =>
+      import('./features/auth/forgot-password/forgot-password.component').then(
+        (m) => m.ForgotPasswordComponent,
+      ),
+  },
+  {
+    path: 'reset-password',
+    loadComponent: () =>
+      import('./features/auth/reset-password/reset-password.component').then(
+        (m) => m.ResetPasswordComponent,
+      ),
+  },
+  {
     path: 'profile',
     canActivate: [authGuard],
     loadComponent: () =>
@@ -108,6 +122,13 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/service/service.component').then(
             (m) => m.ServiceManagementComponent,
+          ),
+      },
+      {
+        path: 'staff-work-hours',
+        loadComponent: () =>
+          import('./features/admin/admin-staff-work-hours/admin-staff-work-hours.component').then(
+            (m) => m.AdminStaffWorkHoursComponent,
           ),
       },
       {

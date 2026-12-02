@@ -16,8 +16,8 @@ spring:
     mail:
         host: ${MAIL_HOST:smtp.gmail.com}
         port: ${MAIL_PORT:587}
-        username: ${MAIL_USERNAME}
-        password: ${MAIL_PASSWORD}
+        username: ${MAIL_USERNAME:}
+        password: ${MAIL_PASSWORD:}
         properties:
             mail:
                 smtp:
@@ -40,7 +40,7 @@ spring:
     jpa:
         hibernate:
             ddl-auto: validate
-        show-sql: true
+        show-sql: ${SHOW_SQL:false}
         properties:
             hibernate:
                 format_sql: true
@@ -60,18 +60,10 @@ spring:
             max-file-size: 10MB
             max-request-size: 10MB
 
-
-
-
-
 cloudinary:
-    cloud-name: ${CLOUDINARY_CLOUD_NAME}
-    api-key: ${CLOUDINARY_API_KEY}
-    api-secret: ${CLOUDINARY_API_SECRET}
-
-
-
-
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
 
 management:
     endpoints:
@@ -88,11 +80,10 @@ springdoc:
     swagger-ui:
         path: /swagger-ui.html
 
-
-
-
-
 app:
+    # Domain frontend, dùng tạo link trong email đặt lại mật khẩu
+    frontend-url: ${FRONTEND_URL:http://localhost:4200}
+
     admin:
         full-name: ${ADMIN_FULL_NAME:Administrator}
         email: ${ADMIN_EMAIL:admin@spa.com}
@@ -106,3 +97,9 @@ app:
 
     cors:
         allowed-origins: ${ALLOWED_ORIGINS:http://localhost:4200}
+
+    rate-limit:
+        max-requests: ${RATE_LIMIT_MAX:10}
+        window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}
+        # Số proxy tin cậy trước backend: nginx = 1, Caddy + nginx = 2
+        trusted-proxy-hops: ${TRUSTED_PROXY_HOPS:1}

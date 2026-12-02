@@ -11,22 +11,20 @@ import java.util.List;
 
 public interface StaffLeaveRepository extends JpaRepository<StaffLeaveEntity, Long> {
 
-    // Lấy toàn bộ lịch nghỉ đã duyệt của 1 KTV trong ngày cụ thể
     List<StaffLeaveEntity> findByStaffIdAndLeaveDateAndStatus(Long staffId, LocalDate leaveDate, String status);
 
-    // Lấy danh sách đơn nghỉ của 1 KTV (sắp xếp mới nhất)
     List<StaffLeaveEntity> findByStaffIdOrderByLeaveDateDesc(Long staffId);
 
-    // Lấy toàn bộ đơn nghỉ theo chi nhánh (cho Admin quản lý)
+    // LEFT JOIN branch để không loại bỏ nhân sự chưa gán chi nhánh khi branchId = null
     @Query("""
             SELECT l FROM StaffLeaveEntity l
             JOIN FETCH l.staff s
-            WHERE (:branchId IS NULL OR s.branch.id = :branchId)
+            LEFT JOIN FETCH s.branch b
+            WHERE (:branchId IS NULL OR b.id = :branchId)
             ORDER BY l.leaveDate DESC, l.createdAt DESC
             """)
     List<StaffLeaveEntity> findAllByBranch(@Param("branchId") Long branchId);
 
-    // Kiểm tra KTV có đang nghỉ phép trùng vào khung giờ [startTime, endTime] hay không
     @Query("""
             SELECT COUNT(l) > 0 FROM StaffLeaveEntity l
             WHERE l.staff.id = :staffId
@@ -40,6 +38,26 @@ public interface StaffLeaveRepository extends JpaRepository<StaffLeaveEntity, Lo
     boolean isStaffOnLeave(
             @Param("staffId") Long staffId,
             @Param("date") LocalDate date,
+            @Param("startTime") LocalTime startTime,
+            @Param("endTime") LocalTime endTime
+    );
+
+    // Chống tạo 2 đơn nghỉ (PENDING/APPROVED) trùng khung giờ
+    @Query("""
+            SELECT COUNT(l) > 0 FROM StaffLeaveEntity l
+            WHERE l.staff.id = :staffId
+              AND l.leaveDate = :date
+              AND l.status IN ('PENDING', 'APPROVED')
+              AND (
+                  l.fullDay = true
+                  OR :fullDay = true
+                  OR (l.startTime < :endTime AND l.endTime > :startTime)
+              )
+            """)
+    boolean existsLeaveOverlap(
+            @Param("staffId") Long staffId,
+            @Param("date") LocalDate date,
+            @Param("fullDay") boolean fullDay,
             @Param("startTime") LocalTime startTime,
             @Param("endTime") LocalTime endTime
     );
